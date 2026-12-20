@@ -880,6 +880,14 @@ final class BleManager {
         catch (Throwable t) { Log.e(TAG, "setZeroStart failed", t); }
     }
 
+    /** Turn-signal beep on/off (SO One Pro family, Opcode 0xAD). */
+    void setTurnSignalBeep(boolean on) {
+        Proto p = activeProto;
+        if (p == null) return;
+        try { send(CommandBuilder.turnSignalBeep(p, on)); }
+        catch (Throwable t) { Log.e(TAG, "setTurnSignalBeep failed", t); }
+    }
+
     /** Turn/indicator light (so4 path). */
     void setIndicator(boolean on) {
         Proto p = activeProto;
@@ -913,6 +921,7 @@ final class BleManager {
                 caps.put("frontLight", so5base);
                 caps.put("darkMode", so5base);
                 caps.put("zeroStart", so5base);
+                caps.put("turnSignalBeep", CommandBuilder.supportsTurnSignalBeep(p));
                 caps.put("unit", so5base || p.family == Family.SO3);
                 caps.put("indicator", "so4".equals(p.variant));
                 // Telemetry-value caps (proven from the decompiled manufacturer app, per-model matrix).

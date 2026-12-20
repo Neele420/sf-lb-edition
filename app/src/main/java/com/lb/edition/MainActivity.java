@@ -851,6 +851,17 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** Turn-signal beep on/off (SO One Pro family). */
+        @JavascriptInterface
+        public void setTurnSignalBeep(boolean on) {
+            try {
+                Log.i(TAG, "LB.setTurnSignalBeep(" + on + ")");
+                if (ble != null) ble.setTurnSignalBeep(on);
+            } catch (Throwable t) {
+                Log.e(TAG, "setTurnSignalBeep bridge failed", t);
+            }
+        }
+
         /** Turn/indicator light (so4 path). */
         @JavascriptInterface
         public void setIndicator(boolean on) {

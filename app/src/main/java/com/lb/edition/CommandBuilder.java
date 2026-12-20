@@ -164,6 +164,21 @@ final class CommandBuilder {
         return d7(0xA5, new int[]{on ? 0x01 : 0x00}, 0x00);
     }
 
+    /** Turn-signal beep on/off 0xAD [enabled]. Only the official app's V61 protocol strategy carries
+     *  this command (V17/V42/V52 report it unsupported); V61 frames are D7 with byte3 = 0x00. The
+     *  scooter does not report the setting back, so the caller keeps the last state. Gated to the
+     *  SO One Pro family (SO4 Pro GT / GT2, Core2), the models the official app drives with V61. */
+    static Frame turnSignalBeep(Proto p, boolean on) {
+        if (!supportsTurnSignalBeep(p)) return null;
+        return d7(0xAD, new int[]{on ? 0x01 : 0x00}, 0x00);
+    }
+
+    /** True for the SO One Pro family (base proto "soonepro" and its branded aliases). */
+    static boolean supportsTurnSignalBeep(Proto p) {
+        if (p == null || p.family != Family.D7 || !"so5base".equals(p.variant)) return false;
+        return "soonepro".equals(p.id) || "so4progt".equals(p.id) || "so4procore2".equals(p.id);
+    }
+
     /** Indicator light (so4 path). v42 packs into 0xA0; v51 unsupported (null); else 0xA6. */
     static Frame indicator(Proto p, SettingsState s, boolean on) {
         if ("so4".equals(p.variant) && "v42".equals(Models.so4Ver(p, s)))

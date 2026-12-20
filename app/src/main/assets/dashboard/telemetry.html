@@ -539,6 +539,10 @@ Source-available under the PolyForm Noncommercial License 1.0.0 with Additional 
           <div class="settings-row-left"><div class="settings-row-label" data-i18n="dash.drive.quick.zerostart">Zero-Start</div><div class="settings-row-sublabel" data-i18n="scooter.opt.zerostart.sub">Start without kicking off</div></div>
           <div class="toggle-wrap"><input type="checkbox" class="toggle-input" id="ss-zerostart"><label class="toggle-label" for="ss-zerostart"></label></div>
         </div>
+        <div class="settings-row" id="ss-row-tsbeep" data-cap="turnSignalBeep">
+          <div class="settings-row-left"><div class="settings-row-label" data-i18n="scooter.opt.tsbeep.label">Turn signal beep</div><div class="settings-row-sublabel" data-i18n="scooter.opt.tsbeep.sub">Scooter beeps while the indicator flashes</div></div>
+          <div class="toggle-wrap"><input type="checkbox" class="toggle-input" id="ss-tsbeep"><label class="toggle-label" for="ss-tsbeep"></label></div>
+        </div>
         <div class="settings-row" id="ss-row-unit" data-cap="unit">
           <div class="settings-row-left"><div class="settings-row-label" data-i18n="dash.drive.quick.unit">Unit</div><div class="settings-row-sublabel" data-i18n="scooter.opt.unit.sub">Scooter display unit (off = km/h)</div></div>
           <div class="toggle-wrap"><input type="checkbox" class="toggle-input" id="ss-unit"><label class="toggle-label" for="ss-unit"></label></div>
@@ -2911,7 +2915,7 @@ function applyCaps() {
   showEls('ss-speed-section',  capOn('speed'));
   showEls('ss-mode-section',   capOn('mode'));
   // Options section is shown when at least one of its rows is available.
-  const optRows = ['vlock','battery','frontLight','darkMode','zeroStart','unit','indicator'];
+  const optRows = ['vlock','battery','frontLight','darkMode','zeroStart','turnSignalBeep','unit','indicator'];
   document.querySelectorAll('#ss-options-section .settings-row[data-cap]').forEach(row => {
     row.classList.toggle('is-hidden', !capOn(row.getAttribute('data-cap')));
   });
@@ -3717,6 +3721,17 @@ function wireScooterSettings() {
     _zeroStartOn = e.target.checked;
     try { LB.setZeroStart(e.target.checked); } catch (err) { showToast(tf('msg2.toast.error', { e: err })); }
   });
+  // Turn-signal beep: the scooter does not report this setting back, so the last value sent is
+  // remembered locally (like the manufacturer app) and shown on the toggle.
+  const tsb = document.getElementById('ss-tsbeep');
+  if (tsb) {
+    try { tsb.checked = localStorage.getItem('lb_tsbeep') === '1'; } catch (e) {}
+    tsb.addEventListener('change', e => {
+      if (!ssGuard()) { e.target.checked = !e.target.checked; return; }
+      try { tsBeepSet(e.target.checked); } catch (err) { showToast(tf('msg2.toast.error', { e: err })); }
+      try { reflectDriveQuick(); } catch (e2) {}
+    });
+  }
   const un = document.getElementById('ss-unit');
   if (un) un.addEventListener('change', e => {
     if (!ssGuard()) { e.target.checked = !e.target.checked; return; }
@@ -3734,6 +3749,14 @@ function wireScooterSettings() {
    when its capability is supported (applyCaps) and greyed until connected. */
 let _zeroStartOn = false;
 let _indicatorOn = false;
+// Turn-signal beep: not reported by the scooter, so the last value sent is kept (shared with the
+// scooter-settings toggle).
+function tsBeepGet() { try { return localStorage.getItem('lb_tsbeep') === '1'; } catch (e) { return false; } }
+function tsBeepSet(on) {
+  LB.setTurnSignalBeep(on);
+  try { localStorage.setItem('lb_tsbeep', on ? '1' : '0'); } catch (e) {}
+  const cb = document.getElementById('ss-tsbeep'); if (cb) cb.checked = on;
+}
 let _scooterUnitMph = false;
 
 function toggleDriveQuick(key) {
@@ -3749,6 +3772,10 @@ function toggleDriveQuick(key) {
     } else if (key === 'zeroStart') {
       _zeroStartOn = !_zeroStartOn;
       LB.setZeroStart(_zeroStartOn);
+    } else if (key === 'turnSignalBeep') {
+      const on = !tsBeepGet();
+      tsBeepSet(on);
+      showToast(t(on ? 'msg2.tsbeep.on' : 'msg2.tsbeep.off'), 2000);
     } else if (key === 'mode') {
       // Ride mode eco(0) -> normal(1) -> sport(2) -> eco. setSpeedMode(0xA3).
       const next = ((typeof d.mode === 'number' && d.mode >= 0 ? d.mode : -1) + 1) % 3;
@@ -3780,6 +3807,7 @@ function reflectDriveQuick() {
     darkMode: (d.darkMode === true),
     lock: (d.locked === true),
     zeroStart: _zeroStartOn,
+    turnSignalBeep: tsBeepGet(),
     indicator: _indicatorOn,
     unit: _scooterUnitMph
   };
@@ -4322,7 +4350,7 @@ function _saveTileEditorState(themeName, el, order) {
 // Default shows the FULL SoFlow control set (same contract shape as tr, which defaults to all 8 of
 // its theme buttons). With 8 visible, applyButtonRowConfig caps the grid at 4 columns -> 4+4 rows,
 // matching the theme's 4-per-row grid. The user can still hide some via the button-row editor.
-var _BTN_ROW_DEFAULT = ['btn-dq-light', 'btn-dq-zero', 'btn-dq-lock', 'btn-dq-dark', 'btn-dq-mode', 'btn-dq-ind', 'btn-dq-unit', 'btn-dq-bat'];
+var _BTN_ROW_DEFAULT = ['btn-dq-light', 'btn-dq-zero', 'btn-dq-tsbeep', 'btn-dq-lock', 'btn-dq-dark', 'btn-dq-mode', 'btn-dq-ind', 'btn-dq-unit', 'btn-dq-bat'];
 
 // Per-theme quick-button cap: a theme's CSS sets --lb-fold-buttons (Carbon/Lambo = 8 for the gauge
 // layout); Default = no practical cap. activateTheme reloads, so the value is live at load.
@@ -4338,7 +4366,9 @@ function _getBtnRowConfig(theme) {
     var parsed = JSON.parse(s || 'null');
     if (Array.isArray(parsed)) return parsed.slice(0, _btnLimit());
   } catch(e) {}
-  return _BTN_ROW_DEFAULT.slice(0, _btnLimit());
+  var def = _BTN_ROW_DEFAULT;
+  if (def.length > _btnLimit()) def = def.filter(function(id) { return id !== 'btn-dq-tsbeep'; });
+  return def.slice(0, _btnLimit());
 }
 
 function _saveBtnRowConfig(theme, cfg) {
@@ -4935,6 +4965,7 @@ function reattachSpeedUnlock() {
 var SF_QUICK_CONTROLS = [
   { dq: 'frontLight', cap: 'frontLight', btnId: 'btn-dq-light', bb: 'dq-light', i18n: 'dash.drive.quick.frontlight', aria: 'dash.drive.quick.frontlight.aria' },
   { dq: 'zeroStart',  cap: 'zeroStart',  btnId: 'btn-dq-zero',  bb: 'dq-zero',  i18n: 'dash.drive.quick.zerostart',  aria: 'dash.drive.quick.zerostart.aria' },
+  { dq: 'turnSignalBeep', cap: 'turnSignalBeep', btnId: 'btn-dq-tsbeep', bb: 'dq-tsbeep', i18n: 'dash.drive.quick.tsbeep', aria: 'dash.drive.quick.tsbeep.aria' },
   { dq: 'lock',       cap: 'vlock',      btnId: 'btn-dq-lock',  bb: 'dq-lock',  i18n: 'dash.drive.quick.lock',       aria: 'dash.drive.quick.lock.aria' },
   { dq: 'darkMode',   cap: 'darkMode',   btnId: 'btn-dq-dark',  bb: 'dq-dark',  i18n: 'dash.drive.quick.darkmode',   aria: 'dash.drive.quick.darkmode.aria' },
   { dq: 'mode',       cap: 'mode',       btnId: 'btn-dq-mode',  bb: 'dq-mode',  i18n: 'dash.drive.quick.mode',       aria: 'dash.drive.quick.mode.aria' },
