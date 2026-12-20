@@ -262,4 +262,37 @@ final class CommandBuilder {
         if ("v42".equals(ver)) return d7(0xA0, new int[]{so4ModeByte0(s, 1), 0x00}, 0x00);
         return null;   // v51 has no builder
     }
+    /**
+     * Turn-by-turn navigation frame (Opcode 0xF0) for SO4 Pro GT / GT2 (Darfon / KingMeter D7).
+     * Payload: [iconId][distB3][distB2][distB1][distB0][utf8Text...][status]
+     */
+    static Frame setNavigation(Proto p, SettingsState s, int iconId, int distanceMeters, String streetText, int status) {
+        if (p == null || p.family != Family.D7) return null;
+        if (distanceMeters < 0) distanceMeters = 0;
+        byte[] textBytes = (streetText != null && !streetText.isEmpty())
+                ? streetText.getBytes(java.nio.charset.StandardCharsets.UTF_8)
+                : new byte[0];
+        // Clamp text length so total D7 frame length (payload + 5) never exceeds 255 bytes
+        int maxText = 240;
+        int textLen = Math.min(textBytes.length, maxText);
+
+        int[] payload = new int[1 + 4 + textLen + 1];
+        payload[0] = iconId & 0xFF;
+        payload[1] = (distanceMeters >> 24) & 0xFF;
+        payload[2] = (distanceMeters >> 16) & 0xFF;
+        payload[3] = (distanceMeters >> 8) & 0xFF;
+        payload[4] = distanceMeters & 0xFF;
+        for (int i = 0; i < textLen; i++) {
+            payload[5 + i] = textBytes[i] & 0xFF;
+        }
+        payload[5 + textLen] = status & 0xFF;
+
+        return d7(0xF0, payload, byte3(p, s));
+    }
+
+    /** Stops/clears turn-by-turn navigation on the scooter display (Opcode 0xF0). */
+    static Frame clearNavigation(Proto p, SettingsState s) {
+        return setNavigation(p, s, 0x00, 0, "", 0x00);
+    }
+
 }
