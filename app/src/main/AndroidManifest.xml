@@ -29,6 +29,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- Re-register the background tyre-sensor scan after a reboot (TpmsBootReceiver). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
@@ -70,6 +72,21 @@
             android:name=".MapDownloadActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"/>
+
+        <!-- Background tyre-pressure monitoring: results of the hardware-filtered PendingIntent scan
+             and the hourly re-arm alarm. Not exported: only our own PendingIntents reach it. -->
+        <receiver
+            android:name=".TpmsScanReceiver"
+            android:exported="false"/>
+        <!-- Reboot and app update drop the background scan; both broadcasts are system-only. -->
+        <receiver
+            android:name=".TpmsBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
 
         <!-- Foreground service that downloads offline maps so the transfer survives screen-off -->
         <service

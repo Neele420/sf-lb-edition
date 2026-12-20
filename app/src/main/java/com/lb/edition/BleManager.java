@@ -75,6 +75,8 @@ final class BleManager {
         void onScanResults(String jsonArray);
         void onState(String json);
         void onLiveData(String json);
+        /** Tyre fields only, while no scooter is connected (no "ts": not a live frame). */
+        void onTpmsData(String json);
     }
 
     private final Context appCtx;
@@ -119,6 +121,8 @@ final class BleManager {
     BleManager(Context ctx, Listener listener) {
         this.appCtx = ctx.getApplicationContext();
         this.listener = listener;
+        TpmsScanner.init(this.appCtx);
+        main.postDelayed(tpmsIdleTask, 1000);
         // Restore a manual model override from a previous session: a generic-"SoFlow" unit cannot be
         // told apart by name, so the user's pick must survive a restart.
         this.forcedProtoId = appCtx.getSharedPreferences("lb", Context.MODE_PRIVATE).getString("forced_model", null);
@@ -190,6 +194,7 @@ final class BleManager {
     private void handleScan(ScanResult result) {
         try {
             if (result == null || result.getDevice() == null) return;
+            TpmsScanner.parseResult(result);
             String addr = result.getDevice().getAddress();
             String name = null;
             if (result.getScanRecord() != null) name = result.getScanRecord().getDeviceName();
@@ -714,6 +719,20 @@ final class BleManager {
         main.removeCallbacks(pushTask);
     }
 
+    private final Runnable tpmsIdleTask = new Runnable() {
+        @Override
+        public void run() {
+            if (!connected) {
+                // Only the tyre fields: a full toJson() carries a fresh "ts", which the dashboard
+                // reads as a live connection, and would show the last ride's speed and battery.
+                try {
+                    if (listener != null) listener.onTpmsData(TpmsScanner.toJson());
+                } catch (Throwable ignored) {}
+            }
+            main.postDelayed(this, 2000);
+        }
+    };
+
     // ── Write queue (serialised GATT writes, spec 7.1) ──
 
     private void enqueue(CommandBuilder.Frame frame) {
@@ -936,6 +955,7 @@ final class BleManager {
     }
 
     void shutdown() {
+        main.removeCallbacks(tpmsIdleTask);
         stopScan();
         disconnect();
     }

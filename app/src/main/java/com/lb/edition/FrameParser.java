@@ -292,6 +292,7 @@ final class FrameParser {
             }
             o.put("btName", btName);
             o.put("rssi", rssi);
+            TpmsScanner.putJson(o);
             o.put("ts", System.currentTimeMillis());
         } catch (JSONException ignored) {
         }

@@ -64,6 +64,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private volatile boolean jsCanGoBack = false;
     private BleManager ble;
+    private TpmsScanner tpms;
     private DebugLog debugLog;
     private RideLogger rideLogger;
     private RouteRecorder routeRecorder;
@@ -117,6 +118,9 @@ public class MainActivity extends Activity {
         webView.loadUrl("file:///android_asset/dashboard/telemetry.html");
 
         ble = new BleManager(this, bleListener);
+        // Tyre sensors: fast scan while the dashboard is visible, low-power background scan otherwise.
+        tpms = new TpmsScanner(this);
+        TpmsBackground.sync(this);
 
         // Ride logging: native NDJSON ride recorder, driven from the BLE listener callbacks below.
         rideLogger = new RideLogger(getApplicationContext());
@@ -168,12 +172,19 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (tpms != null) tpms.setVisible(true);
         // Observe navigation and mirror the current state to the dashboard banner immediately.
         NavSession.addListener(navListener);
         navListener.onNavState(NavSession.state());
         // No silent auto-reconnect: the rider opens the Connect page and picks a device from the scanned
         // list (the remembered scooter is shown there as a tap-to-reconnect row). Connecting on resume
         // would skip that choice when two scooters are switched on at once.
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (tpms != null) tpms.setVisible(false);
     }
 
     @SuppressWarnings({"SetJavaScriptEnabled"})
@@ -337,6 +348,12 @@ public class MainActivity extends Activity {
         }
 
         @Override
+        public void onTpmsData(String json) {
+            if (json == null) return;
+            runJs("(function(){try{if(window.__onTpmsData)window.__onTpmsData(" + jsArg(json) + ");}catch(e){}})();");
+        }
+
+        @Override
         public void onLiveData(String json) {
             if (json == null) return;
             // Write the JSON string to localStorage['lb_live_data'] (dashboard's tickBLE reads it)
@@ -386,6 +403,9 @@ public class MainActivity extends Activity {
             for (int i = 0; i < permissions.length; i++) {
                 Log.i(TAG, "perm " + permissions[i] + " -> " + grantResults[i]);
             }
+            // The scan permission may just have been granted.
+            TpmsBackground.sync(this);
+            if (tpms != null) tpms.refresh();
         }
     }
 
@@ -629,6 +649,7 @@ public class MainActivity extends Activity {
         }
         try {
             if (ble != null) ble.shutdown();
+            if (tpms != null) tpms.setVisible(false);
         } catch (Throwable ignored) {
         }
         try {
@@ -676,6 +697,60 @@ public class MainActivity extends Activity {
                 NavigationService.stop(MainActivity.this);
             } catch (Throwable t) {
                 Log.e(TAG, "endNav failed", t);
+            }
+        }
+
+        /** TPMS learn mode: "front" / "rear" starts learning that wheel, anything else cancels. */
+        @JavascriptInterface
+        public void tpmsLearn(String slot) {
+            try {
+                Log.i(TAG, "LB.tpmsLearn(" + slot + ")");
+                TpmsScanner.startLearn(slot);
+                if (tpms != null) runOnUiThread(() -> tpms.refresh());
+            } catch (Throwable t) {
+                Log.e(TAG, "tpmsLearn bridge failed", t);
+            }
+        }
+
+        /** Tyre warning settings: enabled, frontMin/Max, rearMin/Max (bar). */
+        @JavascriptInterface
+        public String tpmsGetConfig() {
+            try {
+                return TpmsAlerts.configJson(MainActivity.this);
+            } catch (Throwable t) {
+                Log.e(TAG, "tpmsGetConfig bridge failed", t);
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public void tpmsSetConfig(String json) {
+            try {
+                Log.i(TAG, "LB.tpmsSetConfig(" + json + ")");
+                TpmsAlerts.setConfig(MainActivity.this, json);
+                TpmsBackground.sync(MainActivity.this);
+            } catch (Throwable t) {
+                Log.e(TAG, "tpmsSetConfig bridge failed", t);
+            }
+        }
+
+        @JavascriptInterface
+        public void tpmsSetLang(String lang) {
+            try {
+                TpmsAlerts.setLang(MainActivity.this, lang);
+            } catch (Throwable t) {
+                Log.e(TAG, "tpmsSetLang bridge failed", t);
+            }
+        }
+
+        /** Forget both learned TPMS sensors. */
+        @JavascriptInterface
+        public void tpmsReset() {
+            try {
+                Log.i(TAG, "LB.tpmsReset()");
+                TpmsScanner.resetLearned();
+            } catch (Throwable t) {
+                Log.e(TAG, "tpmsReset bridge failed", t);
             }
         }
 

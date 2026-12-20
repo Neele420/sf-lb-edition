@@ -109,6 +109,22 @@ Source-available under the PolyForm Noncommercial License 1.0.0 with Additional 
       <div class="dg-row one-col" data-tile-id="tile-dg-err" data-tcap="error" data-tile-label="Error" data-i18n-tile-label="tile.label.dg.err">
         <div class="dg-cell"><span class="dg-label" data-i18n="dash.grid.error">Error</span><span class="dg-value" id="dg-err">-</span></div>
       </div>
+      <div class="dg-row one-col">
+        <div class="dg-cell"><span class="dg-label" data-i18n="dash.tpms.front">Front tyre</span><span class="dg-value" id="dg-tpms-f">-</span></div>
+      </div>
+      <div class="dg-row one-col">
+        <div class="dg-cell"><span class="dg-label" data-i18n="dash.tpms.rear">Rear tyre</span><span class="dg-value" id="dg-tpms-r">-</span></div>
+      </div>
+      <div class="dg-row one-col">
+        <div class="dg-cell"><span class="dg-label" data-i18n="dash.tpms.learn.title">Learn tyre sensors</span><span class="dg-value" id="dg-tpms-learn">-</span></div>
+      </div>
+      <div class="dg-row">
+        <div class="dg-cell"><button type="button" class="settings-btn" id="btn-tpms-learn-f" onclick="tpmsLearn('front')" data-i18n="dash.tpms.learn.front">Learn front</button></div>
+        <div class="dg-cell"><button type="button" class="settings-btn" id="btn-tpms-learn-r" onclick="tpmsLearn('rear')" data-i18n="dash.tpms.learn.rear">Learn rear</button></div>
+      </div>
+      <div class="dg-row one-col">
+        <div class="dg-cell"><button type="button" class="settings-btn settings-btn-secondary" id="btn-tpms-reset" onclick="tpmsReset()" data-i18n="dash.tpms.learn.reset">Reset learned sensors</button></div>
+      </div>
     </div>
     </div><!-- /sect-vehicle -->
 
@@ -255,6 +271,39 @@ Source-available under the PolyForm Noncommercial License 1.0.0 with Additional 
     <div class="settings-row-sublabel note-gap" data-i18n="settings.scooter.battery.hint">Pack, health and per-cell voltages (scooter must be connected)</div>
     <button id="btn-navigation" data-i18n="settings.scooter.navigation.action">&#129517; Navigation</button>
     <div class="settings-row-sublabel note-gap" data-i18n="settings.scooter.navigation.hint">Open the navigation screen</div>
+  </div>
+
+  <!-- Tyre pressure: warnings for the learned TPMS sensors, also while the app is closed. Hidden
+       outside the app (no LB bridge). -->
+  <div class="settings-group has-top-rule" id="tpms-settings">
+    <div class="settings-group-title" data-i18n="settings.tpms.group.title">Tyre pressure</div>
+    <div class="settings-row">
+      <div class="settings-row-left">
+        <div class="settings-row-label" data-i18n="settings.tpms.alert.label">Warn about tyre pressure</div>
+        <div class="settings-row-sublabel" data-i18n="settings.tpms.alert.hint">Keeps listening to the learned sensors in the background, also with the app closed, and notifies outside the range</div>
+      </div>
+      <div class="toggle-wrap">
+        <input type="checkbox" class="toggle-input" id="toggle-tpms-alert" checked>
+        <label class="toggle-label" for="toggle-tpms-alert"></label>
+      </div>
+    </div>
+    <div class="settings-row">
+      <div class="settings-row-left"><div class="settings-row-label" data-i18n="settings.tpms.front.min">Front minimum (bar)</div></div>
+      <input class="set-ctrl tpms-lim" id="tpms-f-min" type="number" min="0" max="10" step="0.05" inputmode="decimal">
+    </div>
+    <div class="settings-row">
+      <div class="settings-row-left"><div class="settings-row-label" data-i18n="settings.tpms.front.max">Front maximum (bar)</div></div>
+      <input class="set-ctrl tpms-lim" id="tpms-f-max" type="number" min="0" max="10" step="0.05" inputmode="decimal">
+    </div>
+    <div class="settings-row">
+      <div class="settings-row-left"><div class="settings-row-label" data-i18n="settings.tpms.rear.min">Rear minimum (bar)</div></div>
+      <input class="set-ctrl tpms-lim" id="tpms-r-min" type="number" min="0" max="10" step="0.05" inputmode="decimal">
+    </div>
+    <div class="settings-row">
+      <div class="settings-row-left"><div class="settings-row-label" data-i18n="settings.tpms.rear.max">Rear maximum (bar)</div></div>
+      <input class="set-ctrl tpms-lim" id="tpms-r-max" type="number" min="0" max="10" step="0.05" inputmode="decimal">
+    </div>
+    <div class="settings-row-sublabel note-gap" data-i18n="settings.tpms.note">Learn the sensors first on the main screen. The sensors only send while the scooter moves, so a reading can be hours old.</div>
   </div>
 
   <!-- GPS: the recording settings and the recordings they produce belong together. -->
@@ -1407,6 +1456,32 @@ function initTheme() {
 
 /* ── BLE Data ─────────────────────────────────────────────── */
 
+// Tyre fields of a live frame or of the tyre-only push (__onTpmsData) while disconnected.
+function _tpmsFields(d) {
+  const n = (v) => (typeof v === 'number' ? v : NaN);
+  const s = (v) => (v != null ? ('' + v) : '');
+  return {
+    tpmsFrontBar: n(d.tpmsFrontBar), tpmsFrontTemp: n(d.tpmsFrontTemp), tpmsFrontTime: s(d.tpmsFrontTime),
+    tpmsFrontTs: (typeof d.tpmsFrontTs === 'number' ? d.tpmsFrontTs : 0), tpmsFrontState: s(d.tpmsFrontState),
+    tpmsRearBar: n(d.tpmsRearBar), tpmsRearTemp: n(d.tpmsRearTemp), tpmsRearTime: s(d.tpmsRearTime),
+    tpmsRearTs: (typeof d.tpmsRearTs === 'number' ? d.tpmsRearTs : 0), tpmsRearState: s(d.tpmsRearState),
+    tpmsLearn: s(d.tpmsLearn), tpmsLearnResult: s(d.tpmsLearnResult),
+    tpmsFrontMac: s(d.tpmsFrontMac), tpmsRearMac: s(d.tpmsRearMac)
+  };
+}
+
+// Without a scooter the app pushes only the tyre fields, and no "ts": that frame must never make
+// the dashboard look connected or bring back the last ride's live values.
+let _tpmsIdle = null;
+window.__onTpmsData = function (raw) {
+  try {
+    const d = (typeof raw === 'string') ? JSON.parse(raw) : raw;
+    if (!d || typeof d !== 'object') return;
+    _tpmsIdle = _tpmsFields(d);
+    if (!state.bleConnected) renderTpms(_tpmsIdle);
+  } catch (e) {}
+};
+
 function parseBLE(raw) {
   if (!raw) return null;
   try {
@@ -1434,6 +1509,7 @@ function parseBLE(raw) {
       model:    (d.model != null ? ('' + d.model) : ''),
       btName:   (d.btName != null ? ('' + d.btName) : ''),
       rssi:     num(d.rssi),
+      ..._tpmsFields(d),
       _keys:    Object.keys(d),
       ts:       d.ts
     };
@@ -1672,6 +1748,109 @@ function distUnit() { return state.useMph ? 'mi' : 'km'; }
 
 function setTxt(id, v) { const el = document.getElementById(id); if (el) el.textContent = v; }
 
+// ── TPMS: both tyre sensors are ANPC sensors; front/rear is learned once per sensor address. ──
+let _tpmsLastResult = '';
+function _two(n) { return (n < 10 ? '0' : '') + n; }
+// Reading time in the app language: today "13:51:20", yesterday "yesterday 13:51",
+// otherwise "18.12. 13:51" / "18/12 13:51" (other year with the year).
+function _tpmsTime(ts, fallback) {
+  if (!(ts > 0)) return fallback || '';
+  const d = new Date(ts), now = new Date();
+  const hm = _two(d.getHours()) + ':' + _two(d.getMinutes());
+  const day = x => x.getFullYear() + '-' + x.getMonth() + '-' + x.getDate();
+  if (day(d) === day(now)) return hm + ':' + _two(d.getSeconds());
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (day(d) === day(y)) return t('dash.tpms.yesterday') + ' ' + hm;
+  const opts = { day: '2-digit', month: '2-digit' };
+  if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+  let date;
+  try { date = d.toLocaleDateString(lang === 'de' ? 'de-DE' : 'en-GB', opts); }
+  catch (e) { date = _two(d.getDate()) + '.' + _two(d.getMonth() + 1) + '.'; }
+  return date + ' ' + hm;
+}
+function _tpmsLine(bar, temp, ts, time, mac) {
+  if (!mac) return t('dash.tpms.notlearned');
+  if (isNaN(bar)) return t('dash.tpms.novalue');
+  const when = _tpmsTime(ts, time);
+  return `${bar.toFixed(2)} bar (${Math.round(temp)}°C)${when ? ' · ' + when : ''}`;
+}
+function _tpmsWait(slot) { return t(slot === 'front' ? 'dash.tpms.learn.wait.front' : 'dash.tpms.learn.wait.rear'); }
+// Red while a learned tyre is outside its range ("low"/"high", judged natively against the thresholds).
+function _tpmsColor(ids, st) {
+  const bad = (st === 'low' || st === 'high');
+  ids.forEach(id => { const el = document.getElementById(id); if (el) el.style.color = bad ? 'var(--danger)' : ''; });
+}
+function renderTpms(data) {
+  if (!data) return;
+  setTxt('dg-tpms-f', _tpmsLine(data.tpmsFrontBar, data.tpmsFrontTemp, data.tpmsFrontTs, data.tpmsFrontTime, data.tpmsFrontMac));
+  setTxt('dg-tpms-r', _tpmsLine(data.tpmsRearBar, data.tpmsRearTemp, data.tpmsRearTs, data.tpmsRearTime, data.tpmsRearMac));
+  _tpmsColor(['dg-tpms-f', 'tl-tpms-f'], data.tpmsFrontMac ? data.tpmsFrontState : '');
+  _tpmsColor(['dg-tpms-r', 'tl-tpms-r'], data.tpmsRearMac ? data.tpmsRearState : '');
+  const learning = data.tpmsLearn;
+  setTxt('dg-tpms-learn', learning ? _tpmsWait(learning)
+    : tf('dash.tpms.learn.status', { f: data.tpmsFrontMac ? '✓' : '–', r: data.tpmsRearMac ? '✓' : '–' }));
+  ['btn-tpms-learn-f', 'btn-tpms-learn-r'].forEach(id => {
+    const b = document.getElementById(id); if (b) b.disabled = !!learning;
+  });
+  const res = data.tpmsLearnResult || '';
+  if (res !== _tpmsLastResult) {
+    if (_tpmsLastResult !== '' || res !== '') {
+      if (res === 'ok') showToast(t('dash.tpms.learn.ok'));
+      else if (res === 'timeout') showToast(t('dash.tpms.learn.timeout'), 4000);
+    }
+    _tpmsLastResult = res;
+  }
+}
+function tpmsLearn(slot) {
+  if (typeof LB === 'undefined' || !LB.tpmsLearn) { showToast(t('msg.app.only.in.app')); return; }
+  LB.tpmsLearn(slot);
+  _tpmsLastResult = '';
+  setTxt('dg-tpms-learn', _tpmsWait(slot));
+}
+// ── Tyre pressure warning settings (stored natively: the background receiver needs them) ──
+const _TPMS_LIM = [['tpms-f-min', 'frontMin'], ['tpms-f-max', 'frontMax'], ['tpms-r-min', 'rearMin'], ['tpms-r-max', 'rearMax']];
+function _tpmsLoadSettings() {
+  let c = {};
+  try { c = JSON.parse(LB.tpmsGetConfig()) || {}; } catch (e) {}
+  const tg = document.getElementById('toggle-tpms-alert');
+  if (tg) tg.checked = c.enabled !== false;
+  _TPMS_LIM.forEach(([id, k]) => {
+    const el = document.getElementById(id);
+    if (el && typeof c[k] === 'number') el.value = (Math.round(c[k] * 100) / 100).toFixed(2);
+  });
+}
+function _tpmsSaveSettings() {
+  const v = {};
+  _TPMS_LIM.forEach(([id, k]) => { const el = document.getElementById(id); v[k] = el ? parseFloat(('' + el.value).replace(',', '.')) : NaN; });
+  const bad = Object.keys(v).some(k => isNaN(v[k]) || v[k] < 0 || v[k] > 10);
+  if (bad || v.frontMin >= v.frontMax || v.rearMin >= v.rearMax) {
+    showToast(t('settings.tpms.err.range'), 3500);
+    _tpmsLoadSettings();
+    return;
+  }
+  const tg = document.getElementById('toggle-tpms-alert');
+  v.enabled = !!(tg && tg.checked);
+  try { LB.tpmsSetConfig(JSON.stringify(v)); } catch (e) {}
+}
+function initTpmsSettings() {
+  const grp = document.getElementById('tpms-settings');
+  if (typeof LB === 'undefined' || !LB.tpmsGetConfig) { if (grp) grp.classList.add('is-hidden'); return; }
+  _tpmsLoadSettings();
+  const tg = document.getElementById('toggle-tpms-alert');
+  if (tg) tg.addEventListener('change', _tpmsSaveSettings);
+  _TPMS_LIM.forEach(([id]) => { const el = document.getElementById(id); if (el) el.addEventListener('change', _tpmsSaveSettings); });
+}
+
+function tpmsReset() {
+  if (typeof LB === 'undefined' || !LB.tpmsReset) { showToast(t('msg.app.only.in.app')); return; }
+  if (!confirm(t('dash.tpms.reset.confirm'))) return;
+  LB.tpmsReset();
+  _tpmsLastResult = '';
+  setTxt('dg-tpms-f', t('dash.tpms.notlearned'));
+  setTxt('dg-tpms-r', t('dash.tpms.notlearned'));
+  setTxt('dg-tpms-learn', tf('dash.tpms.learn.status', { f: '–', r: '–' }));
+}
+
 // Session speed stats (avg/max), computed from the streamed speed since the last connect.
 let _spdSum = 0, _spdCnt = 0, _spdMax = 0;
 function resetSpeedStats() { _spdSum = 0; _spdCnt = 0; _spdMax = 0; }
@@ -1692,6 +1871,7 @@ function updateBLEUI(data) {
   if (!data) {
     DASH.forEach(id => setTxt(id, '-'));
     renderAllValues(null);
+    if (_tpmsIdle) renderTpms(_tpmsIdle);
     return;
   }
 
@@ -1709,6 +1889,7 @@ function updateBLEUI(data) {
   if (!connected) {
     DASH.forEach(id => setTxt(id, '-'));
     renderAllValues(null);
+    renderTpms(_tpmsIdle || data);
     return;
   }
 
@@ -1743,6 +1924,7 @@ function updateBLEUI(data) {
   setTxt('dg-volt', `${data.voltage.toFixed(1)} V`);
   setTxt('dg-current', isNaN(data.current) ? '-' : `${data.current.toFixed(1)} A`);
   setTxt('dg-total', `${Math.round(convDist(data.totalKm))} ${distUnit()}`);
+  renderTpms(data);
   setTxt('dg-rssi', `${data.rssi} dBm`);
   const rssiEl = document.getElementById('dg-rssi');
   if (rssiEl) rssiEl.style.color = data.rssi < -85 ? 'var(--danger)' : data.rssi < -70 ? 'var(--warn)' : 'var(--good)';
@@ -2540,6 +2722,8 @@ function tf(key, vars) {
 
 function applyLang() {
   document.documentElement.lang = lang;
+  // Native tyre warnings are written in the app language, not the device language.
+  try { if (typeof LB !== 'undefined' && LB.tpmsSetLang) LB.tpmsSetLang(lang); } catch (e) {}
   document.querySelectorAll('[data-i18n]').forEach(n => {
     const v = t(n.getAttribute('data-i18n'));
     // Only the few strings that carry emphasis or an entity go in as markup.
@@ -5010,12 +5194,14 @@ var SF_TELE_CATALOG = [
   { cat: 'range',   cellId: 'tele-range',  valId: 'tl-range',  lb: 'range',  dataKey: 'range',   title: 'dash.tele.range.title',  unit: 'dash.tele.range.unit',  tileId: 'tile-tele-range',  tileLabel: 'dash.tele.range.title',  tileEn: 'Range',   fmt: function(d){ return isNaN(d.range) ? '-' : convDist(d.range).toFixed(1); } },
   { cat: 'lock',    cellId: 'tele-lock',   valId: 'tl-lock',   lb: 'lock',   dataKey: 'locked',  title: 'dash.tele.lock.title',   unit: 'dash.tele.lock.unit',   tileId: 'tile-tele-lock',   tileLabel: 'dash.tele.lock.title',   tileEn: 'Lock',    fmt: function(d){ return (d.locked === true) ? t('msg.lock.locked') : (d.locked === false) ? t('msg.lock.open') : '-'; } },
   { cat: 'duration', cellId: 'tele-duration', valId: 'tl-duration', lb: 'duration', dataKey: 'duration', title: 'dash.tele.duration.title', unit: 'dash.tele.duration.unit', tileId: 'tile-tele-duration', tileLabel: 'dash.tele.duration.title', tileEn: 'Ride time', fmt: function(d){ return isNaN(d.duration) ? '-' : formatDuration(d.duration * 1000); } },
-  { cat: 'error',   cellId: 'tele-error',  valId: 'tl-error',  lb: 'error',  dataKey: 'error',   title: 'dash.tele.error.title',  unit: 'dash.tele.error.unit',  tileId: 'tile-tele-error',  tileLabel: 'dash.tele.error.title',  tileEn: 'Error',   fmt: function(d){ return d.error ? (errorLabel(d.errorNames) || String(d.error)) : t('msg.error.ok'); } }
+  { cat: 'error',   cellId: 'tele-error',  valId: 'tl-error',  lb: 'error',  dataKey: 'error',   title: 'dash.tele.error.title',  unit: 'dash.tele.error.unit',  tileId: 'tile-tele-error',  tileLabel: 'dash.tele.error.title',  tileEn: 'Error',   fmt: function(d){ return d.error ? (errorLabel(d.errorNames) || String(d.error)) : t('msg.error.ok'); } },
+  { cat: 'tpmsF',   cellId: 'tele-tpms-f', valId: 'tl-tpms-f', lb: 'tpmsF',  dataKey: 'tpmsFrontBar', title: 'dash.tele.tpmsf.title', unit: 'dash.tele.tpms.unit', tileId: 'tile-tele-tpms-f', tileLabel: 'dash.tele.tpmsf.title', tileEn: 'Front tyre', fmt: function(d){ return isNaN(d.tpmsFrontBar) ? '-' : d.tpmsFrontBar.toFixed(2) + ' (' + Math.round(d.tpmsFrontTemp) + '°)'; } },
+  { cat: 'tpmsR',   cellId: 'tele-tpms-r', valId: 'tl-tpms-r', lb: 'tpmsR',  dataKey: 'tpmsRearBar',  title: 'dash.tele.tpmsr.title', unit: 'dash.tele.tpms.unit', tileId: 'tile-tele-tpms-r', tileLabel: 'dash.tele.tpmsr.title', tileEn: 'Rear tyre',  fmt: function(d){ return isNaN(d.tpmsRearBar)  ? '-' : d.tpmsRearBar.toFixed(2)  + ' (' + Math.round(d.tpmsRearTemp)  + '°)'; } }
 ];
 // Per-theme fold capacity: a theme's CSS sets --lb-fold-tiles (Carbon/Lambo = 9 for the gauge layout);
 // Default falls back to 12 (the 2-3-3-3-3 grid). activateTheme reloads, so the value is live at load.
 function _foldLimit() {
-  try { var v = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--lb-fold-tiles'), 10); if (v >= 1 && v <= 14) return v; } catch(e) {}
+  try { var v = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--lb-fold-tiles'), 10); if (v >= 1 && v <= 16) return v; } catch(e) {}
   return 12;
 }
 function _foldDefault() { return SF_TELE_CATALOG.map(function(c){ return c.cat; }).slice(0, _foldLimit()); }
@@ -6417,6 +6603,7 @@ function init() {
   loadSettings();
   initLang();      // before anything renders, so the first paint is in the rider's language
   wireEvents();
+  try { initTpmsSettings(); } catch (e) {}
   recoverStuckRides();
   importNativeRoutes();   // pull in any track the native recorder finished while the app was away
   // ...and again whenever the app returns to the foreground (a ride may have finished while away).
