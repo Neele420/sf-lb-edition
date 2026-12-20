@@ -116,7 +116,11 @@ final class BleManager {
     // ack tracking (spec 7.2): ackKey -> timeout runnable
     private final Map<String, Runnable> pendingAcks = new HashMap<>();
 
+    /** The running instance, for NavigationBridgeService (a NotificationListenerService). */
+    static volatile BleManager activeInstance;
+
     BleManager(Context ctx, Listener listener) {
+        activeInstance = this;
         this.appCtx = ctx.getApplicationContext();
         this.listener = listener;
         // Restore a manual model override from a previous session: a generic-"SoFlow" unit cannot be
@@ -886,6 +890,22 @@ final class BleManager {
         if (p == null) return;
         try { send(CommandBuilder.indicator(p, settings, on)); }
         catch (Throwable t) { Log.e(TAG, "setIndicator failed", t); }
+    }
+
+    /** Turn-by-turn navigation (SO One Pro family, Opcode 0xF0). */
+    void setNavigation(int direction, long distanceMeters, String roadName, int remainingMinutes) {
+        Proto p = activeProto;
+        if (p == null) return;
+        try { send(CommandBuilder.setNavigation(p, direction, distanceMeters, roadName, remainingMinutes)); }
+        catch (Throwable t) { Log.e(TAG, "setNavigation failed", t); }
+    }
+
+    /** Clear active turn-by-turn navigation on display. */
+    void clearNavigation() {
+        Proto p = activeProto;
+        if (p == null) return;
+        try { send(CommandBuilder.clearNavigation(p)); }
+        catch (Throwable t) { Log.e(TAG, "clearNavigation failed", t); }
     }
 
     // ── State reporting ──

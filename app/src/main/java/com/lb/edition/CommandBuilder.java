@@ -262,4 +262,53 @@ final class CommandBuilder {
         if ("v42".equals(ver)) return d7(0xA0, new int[]{so4ModeByte0(s, 1), 0x00}, 0x00);
         return null;   // v51 has no builder
     }
+
+    /** Longest road name the manufacturer app sends (V61 encodeNavigationDisplay: coerceAtMost 117). */
+    static final int NAV_MAX_TEXT_BYTES = 117;
+
+    /**
+     * Turn-by-turn navigation frame, Opcode 0xF0 (1:1 port of the manufacturer app's
+     * V61ProtocolStrategy.encodeNavigationDisplay):
+     * payload [direction][distB3][distB2][distB1][distB0][roadName UTF-8, max 117 bytes][remainingMin].
+     * direction = maneuver icon code (see NavigationBridgeService), distance = metres to the next
+     * maneuver, remainingMin = minutes to the final destination (0..255). byte3 is 0x00.
+     * Only the SO One Pro family (V61) carries it; null elsewhere.
+     */
+    static Frame setNavigation(Proto p, int direction, long distanceMeters, String roadName, int remainingMinutes) {
+        if (!supportsNavigation(p)) return null;
+        long dist = Math.max(0L, Math.min(0xFFFFFFFFL, distanceMeters));
+        byte[] text = utf8Clamped(roadName == null ? "" : roadName.trim(), NAV_MAX_TEXT_BYTES);
+
+        int[] payload = new int[1 + 4 + text.length + 1];
+        payload[0] = Math.max(0, Math.min(255, direction));
+        payload[1] = (int) ((dist >> 24) & 0xFF);
+        payload[2] = (int) ((dist >> 16) & 0xFF);
+        payload[3] = (int) ((dist >> 8) & 0xFF);
+        payload[4] = (int) (dist & 0xFF);
+        for (int i = 0; i < text.length; i++) payload[5 + i] = text[i] & 0xFF;
+        payload[5 + text.length] = Math.max(0, Math.min(255, remainingMinutes));
+
+        return d7(0xF0, payload, 0x00);
+    }
+
+    /** Clears the navigation display: the manufacturer app's Cleared command (0, 0, "", 0). */
+    static Frame clearNavigation(Proto p) {
+        return setNavigation(p, 0x00, 0L, "", 0);
+    }
+
+    /** Navigation 0xF0 is a V61-only command: SO One Pro family (base proto "soonepro" and its
+     *  branded aliases SO4 Pro GT / GT2, Core2). */
+    static boolean supportsNavigation(Proto p) {
+        if (p == null || p.family != Family.D7 || !"so5base".equals(p.variant)) return false;
+        return "soonepro".equals(p.id) || "so4progt".equals(p.id) || "so4procore2".equals(p.id);
+    }
+
+    /** UTF-8 bytes of s, cut to at most maxBytes without splitting a multi-byte character. */
+    static byte[] utf8Clamped(String s, int maxBytes) {
+        byte[] b = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if (b.length <= maxBytes) return b;
+        int n = maxBytes;
+        while (n > 0 && (b[n] & 0xC0) == 0x80) n--;   // b[n] is a continuation byte: back off
+        return java.util.Arrays.copyOf(b, n);
+    }
 }
