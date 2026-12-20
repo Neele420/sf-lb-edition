@@ -70,8 +70,9 @@ public class NavigationBridgeService extends NotificationListenerService {
     private static int detectIconId(String s) {
         String low = s.toLowerCase();
         if (low.contains("ziel") || low.contains("destination") || low.contains("angekommen")) return 0x19;
+        if (low.contains("kreisverkehr") || low.contains("roundabout")
+                || low.contains("richtung") || low.contains("toward") || low.contains("folgen")) return 0x18;
         if (low.contains("links") || low.contains("rechts") || low.contains("turn") || low.contains("abbiegen")) return 0x07;
-        if (low.contains("richtung") || low.contains("toward") || low.contains("folgen")) return 0x18;
         return 0x02;
     }
 }
