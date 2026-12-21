@@ -8,6 +8,7 @@ import com.lb.edition.Models.Family;
 import com.lb.edition.Models.Proto;
 
 import org.json.JSONException;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -42,6 +43,8 @@ final class FrameParser {
     private int locked = -1, headlight = -1, imperial = -1, darkMode = -1;   // tri-state: -1 unknown
     private String errorHex = "", errorNames = "";
     private String fw = "", fwDisplay = "", fwCpu = "";
+    // Battery details (V61 replies 0xD9 / 0xB1-0xB4 and the 0x1E BMS push); empty until answered.
+    private JSONObject bms = new JSONObject();
 
     FrameParser(SettingsState settings) {
         this.settings = settings;
@@ -56,6 +59,7 @@ final class FrameParser {
         battery = mode = error = durationSec = -1;
         locked = headlight = imperial = darkMode = -1;
         errorHex = errorNames = fw = fwDisplay = fwCpu = "";
+        bms = new JSONObject();
     }
 
     /**
@@ -86,6 +90,7 @@ final class FrameParser {
                 if (b.length >= 20 && op == 0x1D) decodeRealtimeSo4(b);
             } else {
                 if (op == 0x1D) decodeRealtimeSo5(b);
+                else if (CommandBuilder.supportsBms(p)) decodeBms(b, op);
             }
             return new String[]{"op:" + op};
         } catch (Throwable ignored) {
@@ -118,6 +123,132 @@ final class FrameParser {
             return new String[]{"so6:5:14", "so6:5:12", "so6:5:1"};
         }
         return new String[]{"so6:" + g + ":" + sub};
+    }
+
+    // ── battery details (V61), 1:1 with the official app's V61ProtocolStrategy ──
+
+    private static final String[] BMS_PROTECTIONS = {
+            "OverVoltage", "UnderVoltage", "VoltageDifference", "ZeroVoltageChargeProhibited",
+            "ChargingOverCurrent", "DischargingOverCurrent", "ShortCircuit", "ChargingCellTemperature",
+            "DischargingCellTemperature", "MosOverTemperature", "DischargingMosFailure",
+            "ChargingMosFailure", "AfeFailure", "McuSelfTestFailure"};
+
+    /** One whole, checksum-valid reply; partial (still reassembling) frames are skipped. */
+    private void decodeBms(int[] b, int op) throws JSONException {
+        if (op != 0xD9 && op != 0x1E && (op < 0xB1 || op > 0xB4)) return;
+        if (b.length < 4) return;
+        int len = b[1];
+        if (op == 0xD9 && len == 0x3E) len = 0x3F;   // the official parser's length fix for this reply
+        if (len < 4 || b.length < len) return;
+        int sum = 0;
+        for (int i = 1; i < len - 1; i++) sum = (sum + b[i]) & 0xFF;
+        if (sum != b[len - 1]) return;
+        int[] f = (b.length == len) ? b : java.util.Arrays.copyOf(b, len);
+        if (op == 0xD9) decodeBatteryInfo(f);
+        else if (op == 0x1E) decodeBmsRealtime(f);
+        else if (f[3] == 0) decodeBmsReply(f, op);   // byte3 = status, 0 = OK
+        bms.put("ts", System.currentTimeMillis());
+    }
+
+    /** 0xD9 (>= 22 bytes, big-endian): capacity, temperatures, versions, then ASCII fields. */
+    private void decodeBatteryInfo(int[] f) throws JSONException {
+        if (f.length < 22) return;
+        bms.put("capacityMah", u16(f, 3));
+        bms.put("batteryTempC", round1(u16(f, 5) / 10.0));
+        bms.put("motorTempC", round1(u16(f, 7) / 10.0));
+        bms.put("limitSpeedKph", f[9]);
+        putS(bms, "vehicleDate", date(f[10], f[11], u16(f, 12)));
+        putS(bms, "controllerVersion", ver16(u16(f, 14)));
+        putS(bms, "bleVersion", ver16(u16(f, 16)));
+        putS(bms, "displayVersion", ver16(u16(f, 18)));
+        putS(bms, "bmsVersion", ver16(u16(f, 20)));
+        // Length-prefixed ASCII: region, motor, vehicle type, serial number (the serial is not kept).
+        int idx = 22;
+        String[] keys = {"region", "motor", "vehicleType", null};
+        for (String k : keys) {
+            int last = f.length - 1;
+            if (idx >= last) break;
+            int n = f[idx], start = idx + 1, end = start + n;
+            if (n <= 0 || end > last) continue;           // like the official reader: index unchanged
+            StringBuilder sb = new StringBuilder();
+            for (int i = start; i < end; i++) sb.append((char) (f[i] & 0x7F));
+            String v = sb.toString().trim();
+            if (k != null && !v.isEmpty()) bms.put(k, v);
+            idx = end;
+        }
+        if (idx + 1 < f.length - 1) bms.put("cycles", u16(f, idx));
+    }
+
+    /** 0x1E BMS push (exactly 18 bytes, little-endian). */
+    private void decodeBmsRealtime(int[] f) throws JSONException {
+        if (f.length != 18) return;
+        bms.put("voltage", round2(le16(f, 3) / 100.0));
+        bms.put("current", round2(((short) le16(f, 5)) / 100.0));
+        bms.put("fullMah", le16(f, 7));
+        bms.put("remainMah", le16(f, 9));
+        bms.put("cycles", le16(f, 11));
+        bms.put("soc", f[13]);
+        bms.put("soh", f[14]);
+        int prot = le16(f, 15);
+        JSONArray a = new JSONArray();
+        for (int i = 0; i < BMS_PROTECTIONS.length; i++) if ((prot & (1 << i)) != 0) a.put(BMS_PROTECTIONS[i]);
+        bms.put("protections", a);
+    }
+
+    /** 0xB1 version, 0xB2 design, 0xB3 cells, 0xB4 lifecycle (little-endian values). */
+    private void decodeBmsReply(int[] f, int op) throws JSONException {
+        if (f.length < 7) return;
+        if (op == 0xB1) {
+            bms.put("bmsHw", ver8(f[4]));
+            bms.put("bmsSw", ver8(f[5]));
+            bms.put("bmsProto", ver8(f[6]));
+        } else if (op == 0xB2) {
+            // Measured on an SO4 Pro GT2: rated voltage and capacity sit one byte earlier than the
+            // official decoder reads them (48.1 V / 18000 mAh for a 13S pack). Date and model byte
+            // are left out until their real position is known.
+            if (f.length < 13) return;
+            bms.put("designVoltage", round1(le16(f, 8) / 10.0));
+            bms.put("designCapacity", le16(f, 10));
+        } else if (op == 0xB3) {
+            // Measured on an SO4 Pro GT2: the count is 16-bit (b4-b5) and the cells start at b6, one
+            // byte later than the official decoder; their sum then equals the pack voltage exactly.
+            int n = le16(f, 4);
+            if (n <= 0 || n > 32 || f.length < n * 2 + 7) return;
+            JSONArray cells = new JSONArray();
+            for (int i = 0; i < n; i++) cells.put(le16(f, 6 + 2 * i) / 1000.0);
+            bms.put("cells", cells);
+        } else {
+            // The official decoder wants 18 bytes and 7 values; an SO4 Pro GT2 answers with 17, so
+            // only the first five values are taken (the tail's split is unclear).
+            if (f.length < 17) return;
+            bms.put("deepDischarges", le16(f, 4));
+            bms.put("capacityThroughput", le16(f, 6));
+            bms.put("energyThroughput", le16(f, 8));
+            bms.put("extremeTempUse", le16(f, 10));
+            bms.put("extremeTempCharge", le16(f, 12));
+        }
+    }
+
+    private static int le16(int[] b, int i) { return (b[i] & 0xFF) | ((b[i + 1] & 0xFF) << 8); }
+
+    /** Official versionString(Int): high nibble "." low nibble. */
+    private static String ver8(int v) { return (v >> 4) + "." + (v & 0x0F); }
+
+    /** Official versionString(Byte, Byte): V major.minor[.patch], null for 0. */
+    private static String ver16(int v) {
+        if (v == 0) return null;
+        String s = "V" + ((v >> 8) & 0x0F) + "." + ((v >> 4) & 0x0F);
+        return (v & 0x0F) != 0 ? s + "." + (v & 0x0F) : s;
+    }
+
+    /** Official manufactureDate(day, month, year16) as yyyy-MM-dd, null when any part is 0. */
+    private static String date(int day, int month, int year) {
+        if (day == 0 || month == 0 || year == 0) return null;
+        return String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", year, month, day);
+    }
+
+    private static void putS(JSONObject o, String k, String v) throws JSONException {
+        if (v != null) o.put(k, v);
     }
 
     // ── telemetry decoders (spec 6) ──
@@ -292,6 +423,7 @@ final class FrameParser {
             }
             o.put("btName", btName);
             o.put("rssi", rssi);
+            if (bms.length() > 0) o.put("bms", new JSONObject(bms.toString()));
             o.put("ts", System.currentTimeMillis());
         } catch (JSONException ignored) {
         }

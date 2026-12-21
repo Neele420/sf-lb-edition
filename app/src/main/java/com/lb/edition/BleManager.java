@@ -410,6 +410,7 @@ final class BleManager {
                 connected = false;
                 notifyReady = false;
                 rxBuf = null;
+                main.removeCallbacks(bmsQueryTask);
                 stopPush();
                 main.removeCallbacks(so4LinkTimeout);
                 closeGatt();
@@ -523,6 +524,28 @@ final class BleManager {
         startPush();
         drainWriteQueue();
         afterConnect();
+        main.removeCallbacks(bmsQueryTask);
+        if (CommandBuilder.supportsBms(activeProto)) main.postDelayed(bmsQueryTask, BMS_QUERY_DELAY_MS);
+    }
+
+    // ── Battery details (0xD9, 0xB1-0xB4): asked once per connection and on request ──
+
+    private static final long BMS_QUERY_DELAY_MS = 4000;    // after the handshake has settled
+    private static final long BMS_QUERY_MIN_GAP_MS = 5000;
+    private long lastBmsQuery = 0;
+
+    private final Runnable bmsQueryTask = this::queryBms;
+
+    /** Ask the battery details (read-only). Ignored when unsupported, offline or just asked. */
+    void queryBms() {
+        if (Looper.myLooper() != Looper.getMainLooper()) { main.post(this::queryBms); return; }
+        Proto p = activeProto;
+        if (!connected || !CommandBuilder.supportsBms(p)) return;
+        long now = System.currentTimeMillis();
+        if (now - lastBmsQuery < BMS_QUERY_MIN_GAP_MS) return;
+        lastBmsQuery = now;
+        try { for (CommandBuilder.Frame f : CommandBuilder.bmsQueries(p)) enqueue(f); }
+        catch (Throwable t) { Log.e(TAG, "queryBms failed", t); }
     }
 
     /**
@@ -913,6 +936,7 @@ final class BleManager {
                 caps.put("frontLight", so5base);
                 caps.put("darkMode", so5base);
                 caps.put("zeroStart", so5base);
+                caps.put("bms", CommandBuilder.supportsBms(p));
                 caps.put("unit", so5base || p.family == Family.SO3);
                 caps.put("indicator", "so4".equals(p.variant));
                 // Telemetry-value caps (proven from the decompiled manufacturer app, per-model matrix).
@@ -936,6 +960,7 @@ final class BleManager {
     }
 
     void shutdown() {
+        main.removeCallbacks(bmsQueryTask);
         stopScan();
         disconnect();
     }

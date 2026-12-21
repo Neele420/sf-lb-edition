@@ -840,6 +840,16 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** Ask the battery details again (V61 models; read-only queries). */
+        @JavascriptInterface
+        public void queryBattery() {
+            try {
+                if (ble != null) ble.queryBms();
+            } catch (Throwable t) {
+                Log.e(TAG, "queryBattery bridge failed", t);
+            }
+        }
+
         /** Zero-start (kick-start) on/off (so5base). */
         @JavascriptInterface
         public void setZeroStart(boolean on) {

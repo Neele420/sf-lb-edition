@@ -237,6 +237,22 @@ final class CommandBuilder {
 
     // ── connect handshake (spec 5.8) ──
 
+    /** Battery details (read-only queries of the official app's V61 strategy): 0xD9 battery
+     *  information and the BMS queries 0xB1 version, 0xB2 design, 0xB3 cell voltages, 0xB4
+     *  lifecycle. Each is D7 06 op 00 01 sum. The manufacturer config maps every so5base model to
+     *  V61 except the SO5 Pro, which it does not list, so that one is left out. */
+    static boolean supportsBms(Proto p) {
+        return p != null && p.family == Family.D7 && "so5base".equals(p.variant) && !"so5pro".equals(p.id);
+    }
+
+    static Frame[] bmsQueries(Proto p) {
+        if (!supportsBms(p)) return new Frame[0];
+        int[] ops = {0xD9, 0xB1, 0xB2, 0xB3, 0xB4};
+        Frame[] out = new Frame[ops.length];
+        for (int i = 0; i < ops.length; i++) out[i] = d7(ops[i], new int[]{0x01}, 0x00);
+        return out;
+    }
+
     /** Immediate frames to send right after connect, per family. */
     static Frame[] afterConnect(Proto p, SettingsState s) {
         List<Frame> out = new ArrayList<>();

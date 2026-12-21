@@ -143,6 +143,9 @@ Source-available under the PolyForm Noncommercial License 1.0.0 with Additional 
     <div id="all-values">
       <div class="no-routes" id="all-values-empty" data-i18n="dash.allvalues.empty">Connect the scooter to see all values</div>
     </div>
+    <div class="dg-row one-col" data-tcap="bms">
+      <div class="dg-cell"><button type="button" class="settings-btn" id="btn-bms-refresh" onclick="bmsRefresh()" data-i18n="dash.bms.refresh">Refresh battery details</button></div>
+    </div>
     </div><!-- /sect-allvals -->
 
     <!-- Bottom Spacer -->
@@ -1434,6 +1437,7 @@ function parseBLE(raw) {
       model:    (d.model != null ? ('' + d.model) : ''),
       btName:   (d.btName != null ? ('' + d.btName) : ''),
       rssi:     num(d.rssi),
+      bms:      (d.bms && typeof d.bms === 'object') ? d.bms : null,
       _keys:    Object.keys(d),
       ts:       d.ts
     };
@@ -1614,6 +1618,65 @@ const BATTERY_AV_NAMES = new Set([
   'Charge MOS', 'Discharge MOS', 'Relay 1', 'Relay 2', 'Relay M', 'Balance', 'Charge Status',
   'Cell TEMP0', 'Cell TEMP1', 'Cell TEMP2', 'MOS TEMP0', 'MOS TEMP1', 'BMS PCB TEMP0', 'BMS PCB TEMP1'
 ]);
+// Battery details (V61 models): rows for the "All values" list from FrameParser's "bms" object.
+function _bmsRows(b) {
+  if (!b || typeof b !== 'object') return [];
+  const rows = [];
+  const num = v => typeof v === 'number' && isFinite(v);
+  const add = (k, v) => { if (v != null && v !== '') rows.push([t('dash.bms.' + k), '' + v]); };
+  const fix = (v, d, u) => num(v) ? v.toFixed(d) + ' ' + u : null;
+  const date = s => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+    return m ? (lang === 'de' ? m[3] + '.' + m[2] + '.' + m[1] : s) : null;
+  };
+  const raw = v => num(v) ? tf('dash.bms.raw', { v: v }) : null;
+  add('soc', num(b.soc) ? b.soc + ' %' : null);
+  add('soh', num(b.soh) ? b.soh + ' %' : null);
+  add('voltage', fix(b.voltage, 2, 'V'));
+  add('current', fix(b.current, 2, 'A'));
+  add('remain', num(b.remainMah) ? b.remainMah + ' mAh' : null);
+  add('full', num(b.fullMah) ? b.fullMah + ' mAh' : null);
+  add('capacity', num(b.capacityMah) ? b.capacityMah + ' mAh' : null);
+  add('design', num(b.designCapacity) ? b.designCapacity + ' mAh' : null);
+  add('designVoltage', fix(b.designVoltage, 1, 'V'));
+  add('cycles', num(b.cycles) ? b.cycles : null);
+  // Exactly 0.0 means "not reported" (an SO4 Pro GT2 sends zeros here).
+  add('batteryTemp', b.batteryTempC ? fix(b.batteryTempC, 1, '°C') : null);
+  add('motorTemp', b.motorTempC ? fix(b.motorTempC, 1, '°C') : null);
+  const cells = Array.isArray(b.cells) ? b.cells.filter(num) : [];
+  if (cells.length) {
+    const lo = Math.min(...cells), hi = Math.max(...cells);
+    add('cellSpread', lo.toFixed(3) + ' – ' + hi.toFixed(3) + ' V (Δ ' + Math.round((hi - lo) * 1000) + ' mV)');
+    cells.forEach((v, i) => rows.push([tf('dash.bms.cell', { n: i + 1 }), v.toFixed(3) + ' V']));
+  }
+  if (Array.isArray(b.protections)) {
+    add('protections', b.protections.length
+      ? b.protections.map(p => { const k = 'dash.bms.prot.' + p, v = t(k); return v === k ? p : v; }).join(', ')
+      : t('dash.bms.none'));
+  }
+  add('deepDischarges', num(b.deepDischarges) ? b.deepDischarges : null);
+  ['capacityThroughput', 'energyThroughput', 'extremeTempUse', 'extremeTempCharge']
+    .forEach(k => add(k, raw(b[k])));
+  add('packDate', date(b.packDate));
+  add('vehicleDate', date(b.vehicleDate));
+  add('productModel', num(b.productModel) ? b.productModel : null);
+  add('bmsHw', b.bmsHw); add('bmsSw', b.bmsSw); add('bmsProto', b.bmsProto);
+  add('controllerVersion', b.controllerVersion); add('displayVersion', b.displayVersion);
+  add('bmsVersion', b.bmsVersion); add('bleVersion', b.bleVersion);
+  add('limitSpeed', num(b.limitSpeedKph) && b.limitSpeedKph > 0 ? b.limitSpeedKph + ' km/h' : null);
+  add('vehicleType', b.vehicleType); add('motor', b.motor); add('region', b.region);
+  if (rows.length && num(b.ts)) {
+    const d = new Date(b.ts);
+    rows.unshift([t('dash.bms.updated'), d.toLocaleTimeString(lang === 'de' ? 'de-DE' : 'en-GB', { hour: '2-digit', minute: '2-digit' })]);
+  }
+  return rows;
+}
+
+function bmsRefresh() {
+  if (!_connectedState) { showToast(t('dash.bms.offline'), 2000); return; }
+  try { if (typeof LB !== 'undefined' && LB.queryBattery) LB.queryBattery(); } catch (e) {}
+}
+
 function renderAllValues(data) {
   data = data || {};
   const box = document.getElementById('all-values');
@@ -1629,6 +1692,7 @@ function renderAllValues(data) {
   const rows = [];
   (data.top || []).forEach(x => { if (x && x.name != null && !BATTERY_AV_NAMES.has(x.name)) rows.push([x.name, x.value]); });
   (data.bottom || []).forEach(x => { if (x && x.name != null && !BATTERY_AV_NAMES.has(x.name)) rows.push([x.name, x.value]); });
+  _bmsRows(data.bms).forEach(r => rows.push(r));
   if (!rows.length) {
     // The rebuilt box keeps data-i18n, so a language switch reaches this line too.
     box.innerHTML = '<div class="no-routes" id="all-values-empty" data-i18n="dash.allvalues.empty">'
