@@ -410,7 +410,6 @@ final class BleManager {
                 connected = false;
                 notifyReady = false;
                 rxBuf = null;
-                main.removeCallbacks(bmsQueryTask);
                 stopPush();
                 main.removeCallbacks(so4LinkTimeout);
                 closeGatt();
@@ -524,17 +523,13 @@ final class BleManager {
         startPush();
         drainWriteQueue();
         afterConnect();
-        main.removeCallbacks(bmsQueryTask);
-        if (CommandBuilder.supportsBms(activeProto)) main.postDelayed(bmsQueryTask, BMS_QUERY_DELAY_MS);
     }
 
-    // ── Battery details (0xD9, 0xB1-0xB4): asked once per connection and on request ──
+    // ── Battery details (0xD9, 0xB1-0xB4): asked only on request ──
+    // Not asked on connect: the GT2 beeps for each of these queries.
 
-    private static final long BMS_QUERY_DELAY_MS = 4000;    // after the handshake has settled
     private static final long BMS_QUERY_MIN_GAP_MS = 5000;
     private long lastBmsQuery = 0;
-
-    private final Runnable bmsQueryTask = this::queryBms;
 
     /** Ask the battery details (read-only). Ignored when unsupported, offline or just asked. */
     void queryBms() {
@@ -960,7 +955,6 @@ final class BleManager {
     }
 
     void shutdown() {
-        main.removeCallbacks(bmsQueryTask);
         stopScan();
         disconnect();
     }

@@ -77,7 +77,7 @@ window.I18N = {
     "confirm.delete": "Delete",
 
     "dash.allvalues.empty": "Connect the scooter to see all values",
-    "dash.bms.refresh": "Refresh battery details", "dash.bms.offline": "Connect the scooter first",
+    "dash.bms.refresh": "Read battery details", "dash.bms.offline": "Connect the scooter first",
     "dash.bms.updated": "Battery details from", "dash.bms.soc": "Charge (BMS)", "dash.bms.soh": "Battery health",
     "dash.bms.voltage": "Battery voltage", "dash.bms.current": "Battery current",
     "dash.bms.remain": "Remaining capacity", "dash.bms.full": "Full-charge capacity", "dash.bms.capacity": "Capacity",
@@ -1065,7 +1065,7 @@ window.I18N = {
     "confirm.delete": "Löschen",
 
     "dash.allvalues.empty": "Verbinde den Scooter, um alle Werte zu sehen",
-    "dash.bms.refresh": "Akku-Details aktualisieren", "dash.bms.offline": "Zuerst den Scooter verbinden",
+    "dash.bms.refresh": "Akku-Details abrufen", "dash.bms.offline": "Zuerst den Scooter verbinden",
     "dash.bms.updated": "Akku-Details von", "dash.bms.soc": "Ladestand (BMS)", "dash.bms.soh": "Akku-Zustand",
     "dash.bms.voltage": "Akkuspannung", "dash.bms.current": "Akkustrom",
     "dash.bms.remain": "Restkapazität", "dash.bms.full": "Kapazität bei Vollladung", "dash.bms.capacity": "Kapazität",
