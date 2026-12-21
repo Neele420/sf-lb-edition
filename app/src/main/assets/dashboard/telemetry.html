@@ -5178,34 +5178,51 @@ function _onFoldTouchStart(e) {
   var el = this;
   var t0 = e.touches[0];
   var ox = t0.clientX, oy = t0.clientY;
+  // Touch events stay with the element first touched. When live data re-renders that element
+  // (e.g. a row of "All values"), it leaves the DOM and its touchend no longer bubbles to the
+  // document, so the end is also listened for on the target itself.
+  var tgt = e.target;
   function _cancelFoldLong(e2) {
     if (e2.type === 'touchmove' && e2.touches && e2.touches[0]) {
       var t2 = e2.touches[0];
       if (Math.abs(t2.clientX - ox) < 12 && Math.abs(t2.clientY - oy) < 12) return;
     }
     if (_foldLongTimer) { clearTimeout(_foldLongTimer); _foldLongTimer = null; }
-    document.removeEventListener('touchmove', _cancelFoldLong);
-    document.removeEventListener('touchend', _cancelFoldLong);
-    document.removeEventListener('touchcancel', _cancelFoldLong);
+    _unlistenFoldLong();
+  }
+  function _unlistenFoldLong() {
+    [document, tgt].forEach(function(n) {
+      if (!n) return;
+      n.removeEventListener('touchmove', _cancelFoldLong);
+      n.removeEventListener('touchend', _cancelFoldLong);
+      n.removeEventListener('touchcancel', _cancelFoldLong);
+    });
   }
   _foldLongTimer = setTimeout(function() {
     _foldLongTimer = null;
-    document.removeEventListener('touchmove', _cancelFoldLong);
-    document.removeEventListener('touchend', _cancelFoldLong);
-    document.removeEventListener('touchcancel', _cancelFoldLong);
-    _beginFoldDrag(el);
+    _unlistenFoldLong();
+    _beginFoldDrag(el, tgt);
   }, 500);
-  document.addEventListener('touchmove', _cancelFoldLong, { passive: true });
-  document.addEventListener('touchend', _cancelFoldLong, { once: true });
-  document.addEventListener('touchcancel', _cancelFoldLong, { once: true });
+  [document, tgt].forEach(function(n) {
+    if (!n) return;
+    n.addEventListener('touchmove', _cancelFoldLong, { passive: true });
+    n.addEventListener('touchend', _cancelFoldLong, { once: true });
+    n.addEventListener('touchcancel', _cancelFoldLong, { once: true });
+  });
 }
 
-function _beginFoldDrag(el) {
+var _foldDragTgt = null;
+
+function _beginFoldDrag(el, tgt) {
   _foldDragEl = el;
+  _foldDragTgt = (tgt && tgt !== document) ? tgt : null;
   el.classList.add('tile-drag-active');
-  document.addEventListener('touchmove', _onFoldDragMove, { passive: false });
-  document.addEventListener('touchend', _onFoldDragEnd, { once: true });
-  document.addEventListener('touchcancel', _onFoldDragEnd, { once: true });
+  [document, _foldDragTgt].forEach(function(n) {
+    if (!n) return;
+    n.addEventListener('touchmove', _onFoldDragMove, { passive: false });
+    n.addEventListener('touchend', _onFoldDragEnd, { once: true });
+    n.addEventListener('touchcancel', _onFoldDragEnd, { once: true });
+  });
 }
 
 function _onFoldDragMove(e) {
@@ -5237,8 +5254,13 @@ function _onFoldDragEnd(e) {
   if (!_foldDragEl) return;
   var el = _foldDragEl;
   el.classList.remove('tile-drag-active');
-  document.removeEventListener('touchmove', _onFoldDragMove);
-  document.removeEventListener('touchcancel', _onFoldDragEnd);
+  [document, _foldDragTgt].forEach(function(n) {
+    if (!n) return;
+    n.removeEventListener('touchmove', _onFoldDragMove);
+    n.removeEventListener('touchend', _onFoldDragEnd);
+    n.removeEventListener('touchcancel', _onFoldDragEnd);
+  });
+  _foldDragTgt = null;
   document.querySelectorAll('.tile-drop-target').forEach(function(s) {
     s.classList.remove('tile-drop-target');
   });
